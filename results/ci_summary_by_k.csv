@@ -1,0 +1,13 @@
+method,tau2_method,size_category,n,converged_count,convergence_rate,mean_ci_width,median_ci_width,mean_pi_width
+HKSJ,DL,Very small (k<10),11,0,0,NA,NA,NA
+HKSJ,DL,Small (10-19),37,0,0,NA,NA,NA
+HKSJ,DL,Medium (20-49),40,0,0,NA,NA,NA
+HKSJ,REML,Very small (k<10),11,0,0,NA,NA,NA
+HKSJ,REML,Small (10-19),37,0,0,NA,NA,NA
+HKSJ,REML,Medium (20-49),40,0,0,NA,NA,NA
+Standard,DL,Very small (k<10),11,0,0,NA,NA,NA
+Standard,DL,Small (10-19),37,0,0,NA,NA,NA
+Standard,DL,Medium (20-49),40,0,0,NA,NA,NA
+Standard,REML,Very small (k<10),11,0,0,NA,NA,NA
+Standard,REML,Small (10-19),37,0,0,NA,NA,NA
+Standard,REML,Medium (20-49),40,0,0,NA,NA,NA

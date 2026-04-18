@@ -1,0 +1,423 @@
+# Area 1: Small-Sample Methods
+# Step 1: Dataset Characterization by Sample Size
+#
+# This script characterizes all 335 datasets in repo100 by:
+# - Sample size (k = number of studies)
+# - Effect size measure type
+# - Number of moderators
+# - Empirical heterogeneity (τ², I²)
+# - Sample size category
+
+# ============================================================
+# SETUP
+# ============================================================
+
+setwd("C:/Users/user/OneDrive - NHS/Documents/repo100")
+
+library(dplyr)
+library(readr)
+library(ggplot2)
+library(metafor)
+
+# ============================================================
+# LOAD MANIFEST
+# ============================================================
+
+cat("Loading manifest...\n")
+manifest <- read_csv("inst/extdata/metareg_manifest.csv", show_col_types = FALSE)
+
+cat("  Total datasets in manifest:", nrow(manifest), "\n\n")
+
+# ============================================================
+# DEFINE HELPER FUNCTIONS
+# ============================================================
+
+# Find yi column in normalized names
+find_yi_col <- function(nms) {
+  patterns <- c("yi", "^y$", "te", "est", "effect", "^g$", "^d$", "smd",
+                "cohen", "hedges", "logor", "log_or", "lor", "lnor",
+                "^r$", "^z$", "fisher", "^or$", "odds", "logit", "plo",
+                "rr", "hr", "^es$", "eff", "beta", "coef")
+  for (pat in patterns) {
+    matches <- grep(pat, nms, ignore.case = TRUE, value = TRUE)
+    if (length(matches) > 0) return(matches[1])
+  }
+  return(NA)
+}
+
+# Find vi column
+find_vi_col <- function(nms) {
+  patterns <- c("vi", "^v$", "variance", "^var$", "se2", "var_")
+  for (pat in patterns) {
+    matches <- grep(pat, nms, ignore.case = TRUE, value = TRUE)
+    if (length(matches) > 0) return(matches[1])
+  }
+  return(NA)
+}
+
+# Find sei column
+find_sei_col <- function(nms) {
+  patterns <- c("sei", "sete", "^se$", "stderr", "std_err", "se_yi",
+                "se_effect", "^sd$", "^se_", "se_lor", "selorg", "se_or")
+  for (pat in patterns) {
+    matches <- grep(pat, nms, ignore.case = TRUE, value = TRUE)
+    if (length(matches) > 0) return(matches[1])
+  }
+  return(NA)
+}
+
+# Normalize column names
+normalize_names <- function(df) {
+  names(df) <- tolower(gsub("[^A-Za-z0-9_]", "_", names(df)))
+  df
+}
+
+# Categorize by sample size
+categorize_k <- function(k) {
+  case_when(
+    k < 10 ~ "Very small (k<10)",
+    k >= 10 & k < 20 ~ "Small (10-19)",
+    k >= 20 & k < 50 ~ "Medium (20-49)",
+    k >= 50 & k < 100 ~ "Large (50-99)",
+    k >= 100 ~ "Very large (100+)"
+  )
+}
+
+# ============================================================
+# PROCESS EACH DATASET
+# ============================================================
+
+cat("Processing datasets...\n\n")
+
+# Initialize results data frame
+dataset_taxonomy <- data.frame(
+  dataset_id = character(),
+  source = character(),
+  k = integer(),
+  measure = character(),
+  n_mods = integer(),
+  size_category = character(),
+  tau2_dl = numeric(),
+  tau2_reml = numeric(),
+  tau2_pm = numeric(),
+  tau2_ml = numeric(),
+  i2 = numeric(),
+  h2 = numeric(),
+  q_statistic = numeric(),
+  q_pvalue = numeric(),
+  q_df = integer(),
+  mean_yi = numeric(),
+  sd_yi = numeric(),
+  mean_vi = numeric(),
+  min_vi = numeric(),
+  max_vi = numeric(),
+  has_mods = logical(),
+  stringsAsFactors = FALSE
+)
+
+processed <- 0
+errors <- 0
+
+for (i in 1:nrow(manifest)) {
+
+  if (i %% 50 == 0) cat("  Processed", i, "datasets...\n")
+
+  dataset_id <- manifest$dataset_id[i]
+
+  # Try to load the dataset
+  file_path <- file.path("inst/extdata/metareg", paste0(dataset_id, ".csv"))
+
+  if (!file.exists(file_path)) {
+    errors <- errors + 1
+    next
+  }
+
+  df <- tryCatch({
+    read_csv(file_path, show_col_types = FALSE)
+  }, error = function(e) {
+    errors <<- errors + 1
+    NULL
+  })
+
+  if (is.null(df)) next
+
+  # Normalize column names
+  df_norm <- normalize_names(df)
+  nms <- names(df_norm)
+
+  # Find yi and vi columns
+  yi_col <- find_yi_col(nms)
+  vi_col <- find_vi_col(nms)
+  sei_col <- find_sei_col(nms)
+
+  if (is.na(yi_col)) next
+
+  # Extract yi values
+  suppressWarnings({
+    yi_vals <- as.numeric(df_norm[[yi_col]])
+  })
+
+  # Extract vi values
+  if (!is.na(vi_col)) {
+    suppressWarnings({
+      vi_vals <- as.numeric(df_norm[[vi_col]])
+    })
+  } else if (!is.na(sei_col)) {
+    suppressWarnings({
+      vi_vals <- as.numeric(df_norm[[sei_col]])^2
+    })
+  } else {
+    vi_vals <- rep(NA, length(yi_vals))
+  }
+
+  # Filter to finite values
+  valid <- is.finite(yi_vals) & is.finite(vi_vals) & vi_vals > 0
+
+  if (sum(valid) < 3) next
+
+  yi_use <- yi_vals[valid]
+  vi_use <- vi_vals[valid]
+
+  k_use <- length(yi_use)
+
+  # Fit models to get heterogeneity estimates
+  tau2_dl <- NA
+  tau2_reml <- NA
+  tau2_pm <- NA
+  tau2_ml <- NA
+  i2_val <- NA
+  h2_val <- NA
+  q_stat <- NA
+  q_pval <- NA
+  q_df <- NA
+
+  tryCatch({
+    # Fit REML model
+    fit <- rma.uni(yi = yi_use, vi = vi_use, method = "REML", silent = TRUE)
+
+    tau2_reml <- fit$tau2
+    i2_val <- fit$I2
+    h2_val <- fit$H2
+    q_stat <- fit$QE
+    q_pval <- fit$QEp
+    q_df <- fit$k - 1
+
+    # Fit other estimators
+    fit_dl <- rma.uni(yi = yi_use, vi = vi_use, method = "DL", silent = TRUE)
+    tau2_dl <- fit_dl$tau2
+
+    fit_pm <- rma.uni(yi = yi_use, vi = vi_use, method = "PM", silent = TRUE)
+    tau2_pm <- fit_pm$tau2
+
+    fit_ml <- rma.uni(yi = yi_use, vi = vi_use, method = "ML", silent = TRUE)
+    tau2_ml <- fit_ml$tau2
+
+  }, error = function(e) {
+    # Keep NA values if model fails
+  })
+
+  # Create row for results
+  row_data <- data.frame(
+    dataset_id = dataset_id,
+    source = manifest$source[i],
+    k = k_use,
+    measure = manifest$measure[i],
+    n_mods = manifest$n_mods[i],
+    size_category = categorize_k(k_use),
+    tau2_dl = tau2_dl,
+    tau2_reml = tau2_reml,
+    tau2_pm = tau2_pm,
+    tau2_ml = tau2_ml,
+    i2 = i2_val,
+    h2 = h2_val,
+    q_statistic = q_stat,
+    q_pvalue = q_pval,
+    q_df = q_df,
+    mean_yi = mean(yi_use),
+    sd_yi = sd(yi_use),
+    mean_vi = mean(vi_use),
+    min_vi = min(vi_use),
+    max_vi = max(vi_use),
+    has_mods = manifest$n_mods[i] > 0,
+    stringsAsFactors = FALSE
+  )
+
+  dataset_taxonomy <- rbind(dataset_taxonomy, row_data)
+  processed <- processed + 1
+}
+
+cat("\n")
+cat("Processing complete!\n")
+cat("  Successfully processed:", processed, "datasets\n")
+cat("  Errors:", errors, "datasets\n\n")
+
+# ============================================================
+# SAVE RESULTS
+# ============================================================
+
+cat("Saving results...\n")
+
+write_csv(dataset_taxonomy, "inst/analysis/small_sample_dataset_taxonomy.csv")
+cat("  ✓ small_sample_dataset_taxonomy.csv\n\n")
+
+# ============================================================
+# SUMMARY STATISTICS
+# ============================================================
+
+cat("============================================================\n")
+cat("  DATASET TAXONOMY SUMMARY\n")
+cat("============================================================\n\n")
+
+cat("SAMPLE SIZE DISTRIBUTION:\n")
+size_dist <- dataset_taxonomy %>%
+  group_by(size_category) %>%
+  summarise(
+    count = n(),
+    mean_k = round(mean(k), 1),
+    median_k = median(k),
+    min_k = min(k),
+    max_k = max(k),
+    mean_i2 = round(mean(i2, na.rm = TRUE), 1),
+    .groups = "drop"
+  ) %>%
+  arrange(match(size_category, c("Very small (k<10)", "Small (10-19)",
+                                 "Medium (20-49)", "Large (50-99)", "Very large (100+)")))
+
+print(size_dist)
+cat("\n")
+
+cat("TAU² ESTIMATOR COMPARISON BY SAMPLE SIZE:\n")
+tau2_comparison <- dataset_taxonomy %>%
+  group_by(size_category) %>%
+  summarise(
+    n = n(),
+    mean_tau2_dl = round(mean(tau2_dl, na.rm = TRUE), 4),
+    mean_tau2_reml = round(mean(tau2_reml, na.rm = TRUE), 4),
+    mean_tau2_pm = round(mean(tau2_pm, na.rm = TRUE), 4),
+    mean_tau2_ml = round(mean(tau2_ml, na.rm = TRUE), 4),
+    .groups = "drop"
+  ) %>%
+  arrange(match(size_category, c("Very small (k<10)", "Small (10-19)",
+                                 "Medium (20-49)", "Large (50-99)", "Very large (100+)")))
+
+print(tau2_comparison)
+cat("\n")
+
+cat("HETEROGENEITY DISTRIBUTION:\n")
+i2_categories <- dataset_taxonomy %>%
+  mutate(i2_cat = case_when(
+    i2 < 25 ~ "Low (0-25%)",
+    i2 >= 25 & i2 < 50 ~ "Moderate (25-50%)",
+    i2 >= 50 & i2 < 75 ~ "High (50-75%)",
+    i2 >= 75 ~ "Very high (75%+)",
+    is.na(i2) ~ "Unknown"
+  )) %>%
+  group_by(i2_cat) %>%
+  summarise(count = n(), .groups = "drop") %>%
+  arrange(match(i2_cat, c("Low (0-25%)", "Moderate (25-50%)",
+                          "High (50-75%)", "Very high (75%+)", "Unknown")))
+
+print(i2_categories)
+cat("\n")
+
+# ============================================================
+# CREATE VISUALIZATIONS
+# ============================================================
+
+cat("Creating visualizations...\n")
+
+# Plot 1: Distribution of k
+tryCatch({
+  p1 <- ggplot(dataset_taxonomy, aes(x = k)) +
+    geom_histogram(bins = 50, fill = "steelblue", alpha = 0.7) +
+    geom_vline(xintercept = c(10, 20, 50, 100),
+               linetype = "dashed", color = "red") +
+    theme_minimal() +
+    labs(title = "Distribution of Sample Sizes (k)",
+         x = "Number of Studies (k)",
+         y = "Number of Datasets") +
+    annotate("text", x = c(5, 15, 35, 75, 150), y = 30,
+             label = c("k<10", "10-19", "20-49", "50-99", "100+"),
+             color = "red", size = 3)
+
+  ggsave("inst/analysis/fig_k_distribution.png", p1, width = 8, height = 6, dpi = 300)
+  cat("  ✓ fig_k_distribution.png\n")
+}, error = function(e) {
+  cat("  ✗ Error creating k distribution plot\n")
+})
+
+# Plot 2: I² vs k
+tryCatch({
+  p2 <- ggplot(dataset_taxonomy, aes(x = k, y = i2)) +
+    geom_point(alpha = 0.5, size = 2) +
+    geom_smooth(method = "loess", se = TRUE, color = "red") +
+    geom_hline(yintercept = c(25, 50, 75), linetype = "dashed",
+               color = "darkgreen") +
+    theme_minimal() +
+    labs(title = expression(paste("Heterogeneity (", I^2, ") vs Sample Size")),
+         x = "Number of Studies (k)",
+         y = expression(paste("Heterogeneity (", I^2, ")")))
+
+  ggsave("inst/analysis/fig_i2_vs_k.png", p2, width = 8, height = 6, dpi = 300)
+  cat("  ✓ fig_i2_vs_k.png\n")
+}, error = function(e) {
+  cat("  ✗ Error creating I² vs k plot\n")
+})
+
+# Plot 3: τ² estimator comparison
+tryCatch({
+  tau2_long <- dataset_taxonomy %>%
+    select(size_category, tau2_dl, tau2_reml, tau2_pm, tau2_ml) %>%
+    pivot_longer(cols = starts_with("tau2_"),
+                 names_to = "estimator",
+                 values_to = "tau2",
+                 values_drop_na = TRUE) %>%
+    mutate(estimator = factor(estimator,
+                              levels = c("tau2_dl", "tau2_reml", "tau2_pm", "tau2_ml"),
+                              labels = c("DL", "REML", "PM", "ML")))
+
+  p3 <- ggplot(tau2_long, aes(x = size_category, y = tau2, fill = estimator)) +
+    geom_boxplot(outlier.alpha = 0.3) +
+    scale_y_log10() +
+    coord_flip() +
+    theme_minimal() +
+    labs(title = expression(paste("Between-Study Variance (", tau^2, ") Estimates by Method")),
+         x = "Sample Size Category",
+         y = expression(paste(tau^2, " (log scale)")),
+         fill = "Estimator") +
+    scale_fill_brewer(palette = "Set2")
+
+  ggsave("inst/analysis/fig_tau2_by_estimator.png", p3, width = 10, height = 6, dpi = 300)
+  cat("  ✓ fig_tau2_by_estimator.png\n")
+}, error = function(e) {
+  cat("  ✗ Error creating τ² comparison plot\n")
+})
+
+# Plot 4: Sample size category bar plot
+tryCatch({
+  p4 <- ggplot(dataset_taxonomy, aes(x = size_category, fill = size_category)) +
+    geom_bar() +
+    coord_flip() +
+    theme_minimal() +
+    labs(title = "Number of Datasets by Sample Size Category",
+         x = "Sample Size Category",
+         y = "Count") +
+    scale_fill_brewer(palette = "Set3") +
+    theme(legend.position = "none")
+
+  ggsave("inst/analysis/fig_datasets_by_category.png", p4, width = 8, height = 6, dpi = 300)
+  cat("  ✓ fig_datasets_by_category.png\n")
+}, error = function(e) {
+  cat("  ✗ Error creating category bar plot\n")
+})
+
+cat("\n")
+cat("============================================================\n")
+cat("  CHARACTERIZATION COMPLETE\n")
+cat("============================================================\n\n")
+
+cat("Files created:\n")
+cat("  CSV: inst/analysis/small_sample_dataset_taxonomy.csv\n")
+cat("  Plots: inst/analysis/fig_*.png\n\n")
+
+cat("Ready for Step 2: Implement testing framework\n\n")

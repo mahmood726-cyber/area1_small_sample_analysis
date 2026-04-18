@@ -1,0 +1,12 @@
+dataset_id,k,max_tau2,mean_tau2,size_category,measure,count
+gh_DylanMG_DL-CC-sockeye_output_CV_elpd_table.csv,12,1155367615.7831628,865681730.0017883,Small (10-19),estimate,7
+gh_DylanMG_DL-CC-sockeye_output_CV_loo_table_run1.csv,18,35319997.374151975,19104562.441310793,Small (10-19),estimate,7
+gh_hdruckenmiller_cbra_output_source_data_fig4.csv,36,20513868.67258506,16981816.998742163,Medium (20-49),estimate,2
+gh_DylanMG_DL-CC-sockeye_output_CV_loo_table_run2.csv,18,16626019.725027068,12124790.552327342,Small (10-19),estimate,7
+gh_DylanMG_DL-CC-sockeye_output_CV_loo_table_run5.csv,18,10868965.920971816,8272914.394313515,Small (10-19),estimate,7
+gh_DylanMG_DL-CC-sockeye_output_CV_loo_table_run4.csv,18,9004936.814113762,7802798.736936653,Small (10-19),estimate,7
+gh_CHANGES-UM_bluegill_growth_Tables_emmeans.csv,28,1356.9327970017534,1284.9649407656086,Medium (20-49),estimate,7
+zenodo_ESR10_13,4,897.1666666666666,778.9993905087942,Very small (k<10),from_dataset,6
+metadat_dat.baskerville2012,22,176.25861408968805,125.72971087346349,Medium (20-49),SMD,6
+zenodo_review_138354_20221120230309,12,131.39212383712697,131.39212383712697,Small (10-19),from_dataset,1
+gh_gsbDBI_infodemic-replication_figures_figure3_source.csv,15,103.08404651428572,103.07588080258357,Small (10-19),estimate,3
