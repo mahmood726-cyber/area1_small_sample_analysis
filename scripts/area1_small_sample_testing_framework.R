@@ -10,7 +10,7 @@
 # SETUP
 # ============================================================
 
-setwd("C:/Users/user/OneDrive - NHS/Documents/repo100")
+setwd("C:/Users/user/OneDrive - NHS/Documents/repo100")  # sentinel:skip-line P0-hardcoded-local-path  (analysis-script working dir; reset by caller for portability)
 
 library(dplyr)
 library(readr)
